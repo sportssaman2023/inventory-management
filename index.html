@@ -1,0 +1,155 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Sportswear Stock Manager</title>
+<meta name="claude:search" content="Inventory and billing app for a sportswear shop. Add products with sizes, generate barcode sticker labels per size, scan to sell or receive stock, see low-stock alerts and daily sales. Looks like a simple mobile point-of-sale and stock tracker.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jsbarcode/3.11.6/JsBarcode.all.min.js"></script>
+<style>
+:root{--bg:#f6f7f9;--card:#fff;--tx:#14181f;--mut:#6b7280;--bd:#e3e6ea;--ac:#0b6bff;--acx:#fff;--ok:#16a34a;--warn:#d97706;--bad:#dc2626;
+box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#0f1115;--card:#1a1d24;--tx:#eef0f4;--mut:#9aa1ad;--bd:#2a2e38;--ac:#4d8dff;--acx:#0b1220}}
+:root[data-theme="dark"]{--bg:#0f1115;--card:#1a1d24;--tx:#eef0f4;--mut:#9aa1ad;--bd:#2a2e38;--ac:#4d8dff;--acx:#0b1220}
+*{box-sizing:border-box}html{scroll-padding-top:env(safe-area-inset-top,0px)}
+body{margin:0;background:var(--bg);color:var(--tx);font:15px/1.4 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;padding-bottom:70px}
+header{padding:14px 16px 6px;display:flex;justify-content:space-between;align-items:center}
+h1{font-size:18px;margin:0}main{padding:8px 14px;max-width:760px;margin:auto}
+nav{position:fixed;bottom:0;left:0;right:0;display:flex;background:var(--card);border-top:1px solid var(--bd);padding-bottom:env(safe-area-inset-bottom,0px);z-index:5}
+nav button{flex:1;border:0;background:none;color:var(--mut);padding:10px 0;font-size:12px}nav button.on{color:var(--ac);font-weight:600}
+.card{background:var(--card);border:1px solid var(--bd);border-radius:12px;padding:12px;margin:10px 0}
+input,select{width:100%;padding:10px;border:1px solid var(--bd);border-radius:8px;background:var(--bg);color:var(--tx);font-size:15px;margin:4px 0}
+label{font-size:12px;color:var(--mut)}
+.btn{background:var(--ac);color:var(--acx);border:0;border-radius:8px;padding:10px 14px;font-size:15px;font-weight:600}
+.btn.sec{background:var(--bg);color:var(--tx);border:1px solid var(--bd)}.btn.red{background:var(--bad);color:#fff}
+.row{display:flex;gap:8px;align-items:center}.row>*{flex:1}.row>.btn{flex:none}
+.sz{display:flex;justify-content:space-between;align-items:center;padding:6px 0;border-top:1px solid var(--bd)}
+.pill{padding:2px 10px;border-radius:99px;font-weight:700;font-size:13px;background:rgba(22,163,74,.15);color:var(--ok)}
+.pill.low{background:rgba(217,119,6,.15);color:var(--warn)}.pill.zero{background:rgba(220,38,38,.15);color:var(--bad)}
+.q button{width:32px;height:32px;border-radius:8px;border:1px solid var(--bd);background:var(--bg);color:var(--tx);font-size:18px}
+.mut{color:var(--mut);font-size:13px}.big{font-size:22px;font-weight:700}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.tabs{display:flex;gap:6px}.tabs button{flex:1}
+#cam{width:100%;border-radius:10px;margin-top:8px;display:none}
+.labels{display:flex;flex-wrap:wrap;gap:6px}
+.lbl{width:190px;border:1px dashed #888;border-radius:4px;padding:5px;background:#fff;color:#000;text-align:center;font-size:11px;line-height:1.2}
+.lbl svg{width:100%;height:46px}.lbl b{font-size:12px}
+#toast{position:fixed;left:50%;transform:translateX(-50%);bottom:84px;background:var(--tx);color:var(--bg);padding:8px 14px;border-radius:99px;display:none;z-index:9}
+.wide{overflow-x:auto}
+@media print{header,nav,.noprint{display:none!important}body{background:#fff;padding:0}.lbl{break-inside:avoid}}
+</style>
+</head>
+<body>
+<header><h1 id="shopname">👟 Stock Manager</h1></header>
+<main id="app"></main>
+<div id="toast"></div>
+<nav>
+<button data-t="stock">📦<br>Stock</button><button data-t="add">➕<br>Add</button><button data-t="scan">📷<br>Scan</button><button data-t="stick">🏷️<br>Stickers</button><button data-t="rep">📊<br>Report</button>
+</nav>
+<script>
+var D={shop:"Sports Samaan",products:[],sales:[]},tab="stock",mode="sell",cart=[],q="",stream=null,sel={};
+try{var s=localStorage.getItem("ssm");if(s)D=JSON.parse(s)}catch(e){}
+D.shop="Sports Samaan";
+function save(){try{localStorage.setItem("ssm",JSON.stringify(D))}catch(e){}}
+function $(i){return document.getElementById(i)}
+function esc(t){return String(t).replace(/[&<>"]/g,function(c){return{"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]})}
+function toast(m){var t=$("toast");t.textContent=m;t.style.display="block";clearTimeout(t._h);t._h=setTimeout(function(){t.style.display="none"},2200)}
+function money(n){return Number(n||0).toLocaleString(undefined,{maximumFractionDigits:2})}
+function rename(){var n=prompt&&prompt("Shop name",D.shop);if(n===null||n===undefined||n===""){return}D.shop=n;save();render()}
+function allVars(){var o=[];D.products.forEach(function(p){p.variants.forEach(function(v){o.push({p:p,v:v})})});return o}
+function find(sku){sku=sku.trim().toUpperCase();return allVars().filter(function(x){return x.v.sku===sku})[0]}
+function mkSku(p,size){var b=(p.brand||"XX").replace(/[^A-Za-z0-9]/g,"").slice(0,2)+(p.cat||"XX").replace(/[^A-Za-z0-9]/g,"").slice(0,2)+"-"+(p.color||"CLR").replace(/[^A-Za-z0-9]/g,"").slice(0,3)+"-"+size.replace(/[^A-Za-z0-9]/g,"");
+b=b.toUpperCase();var s=b,n=2;while(find(s)){s=b+"-"+n++}return s}
+function cls(n){return n<=0?"pill zero":n<=2?"pill low":"pill"}
+function render(){
+$("shopname").textContent="👟 "+D.shop;
+document.querySelectorAll("nav button").forEach(function(b){b.className=b.dataset.t===tab?"on":""});
+stopCam();
+({stock:vStock,add:vAdd,scan:vScan,stick:vStick,rep:vRep})[tab]();}
+document.querySelectorAll("nav button").forEach(function(b){b.onclick=function(){tab=b.dataset.t;render()}});
+
+function vStock(){
+var h='<input id="qs" placeholder="Search name, brand, color, SKU" value="'+esc(q)+'">';
+var low=allVars().filter(function(x){return x.v.qty<=2}).length;
+var tot=allVars().reduce(function(a,x){return a+x.v.qty},0);
+h+='<div class="grid"><div class="card"><div class="mut">Total pieces</div><div class="big">'+tot+'</div></div><div class="card"><div class="mut">Low / out of stock sizes</div><div class="big" style="color:var(--warn)">'+low+'</div></div></div>';
+var list=D.products.filter(function(p){var t=(p.name+p.brand+p.color+p.cat+p.variants.map(function(v){return v.sku}).join(" ")).toLowerCase();return t.indexOf(q.toLowerCase())>-1});
+if(!list.length)h+='<div class="card mut">No products yet. Tap Add to create your first one.</div>';
+list.forEach(function(p){
+h+='<div class="card"><b>'+esc(p.name)+'</b> <span class="mut">'+esc(p.brand)+' · '+esc(p.cat)+' · '+esc(p.color)+'</span><div class="mut">Price '+money(p.price)+'</div>';
+p.variants.forEach(function(v){h+='<div class="sz"><span><b>'+esc(v.size)+'</b> <span class="mut">'+v.sku+'</span></span><span class="q row" style="flex:none"><button onclick="adj(\''+v.sku+'\',-1)">−</button><span class="'+cls(v.qty)+'">'+v.qty+'</span><button onclick="adj(\''+v.sku+'\',1)">+</button></span></div>'});
+h+='<div class="row" style="margin-top:8px"><input id="ns'+p.id+'" placeholder="New size"><input id="nq'+p.id+'" type="number" inputmode="numeric" placeholder="Pcs"><button class="btn sec" onclick="addSize('+p.id+')">+ Size</button></div><div style="margin-top:8px"><button class="btn sec" onclick="delP('+p.id+')">Delete product</button></div></div>'});
+$("app").innerHTML=h;
+$("qs").oninput=function(e){q=e.target.value;var pos=q.length;vStock();var i=$("qs");i.focus();i.setSelectionRange(pos,pos)}}
+function adj(sku,d){var x=find(sku);x.v.qty=Math.max(0,x.v.qty+d);save();vStock()}
+function delP(id){if(!confirmTap("del"+id,"Tap again to delete"))return;D.products=D.products.filter(function(p){return p.id!==id});save();vStock()}
+var ct={};function confirmTap(k,m){if(ct[k]){delete ct[k];return true}ct[k]=1;toast(m);setTimeout(function(){delete ct[k]},3000);return false}
+function addSize(id){var s=$("ns"+id).value.trim();if(!s){toast("Type the size first");return}var p=D.products.filter(function(p){return p.id===id})[0];if(p.variants.some(function(v){return v.size.toLowerCase()===s.toLowerCase()})){toast("Size already exists");return}p.variants.push({size:s,sku:mkSku(p,s),qty:Math.max(0,parseInt($("nq"+id).value)||0)});save();vStock()}
+
+function vAdd(){
+$("app").innerHTML='<div class="card"><label>Product name</label><input id="n" placeholder="Dri-FIT Running T-Shirt"><div class="row"><div><label>Brand</label><input id="b" placeholder="Nike"></div><div><label>Category</label><input id="c" placeholder="TShirt"></div></div>'+
+'<div class="row"><div><label>Color</label><input id="k" placeholder="Black"></div><div><label>Selling price</label><input id="pr" type="number" inputmode="decimal"></div></div><label>Cost price</label><input id="co" type="number" inputmode="decimal">'+
+'<label>Sizes and number of pieces in each size</label><div id="rows"></div><button class="btn sec" onclick="addRow()">+ Add size</button><br><br><button class="btn" style="width:100%" onclick="saveP()">Save and create SKUs</button></div>';['S','M','L','XL'].forEach(function(s){addRow(s,'')})}
+function addRow(s,q){var d=document.createElement('div');d.className='row szr';d.innerHTML='<input placeholder="Size (S, M, 32...)" value="'+esc(s||'')+'"><input type="number" inputmode="numeric" min="0" placeholder="Pcs" value="'+(q||'')+'"><button class="btn sec" onclick="this.parentNode.remove()">✕</button>';$('rows').appendChild(d)}
+function saveP(){
+var n=$("n").value.trim();if(!n){toast("Enter product name");return}
+var p={id:Date.now(),name:n,brand:$("b").value.trim(),cat:$("c").value.trim(),color:$("k").value.trim(),price:+$("pr").value||0,cost:+$("co").value||0,variants:[]};
+var sizes=[].slice.call(document.querySelectorAll(".szr")).map(function(r){var i=r.querySelectorAll("input");return{s:i[0].value.trim(),q:Math.max(0,parseInt(i[1].value)||0)}}).filter(function(x){return x.s});
+if(!sizes.length){toast("Add at least one size");return}
+sizes.forEach(function(x){if(p.variants.some(function(v){return v.size.toLowerCase()===x.s.toLowerCase()}))return;p.variants.push({size:x.s,sku:mkSku(p,x.s),qty:x.q})});
+D.products.push(p);save();tab="stick";sel={};sel[p.id]=1;toast("Saved. Print stickers below");render()}
+
+function vScan(){
+var h='<div class="tabs"><button class="btn '+(mode==="sell"?"":"sec")+'" onclick="mode=\'sell\';vScan()">Sell</button><button class="btn '+(mode==="recv"?"":"sec")+'" onclick="mode=\'recv\';vScan()">Receive stock</button></div>';
+h+='<div class="card"><label>Scan sticker or type SKU, then press Enter (USB/Bluetooth scanners work here)</label><div class="row"><input id="sk" autocomplete="off" autocapitalize="characters"><button class="btn" onclick="go()">Go</button></div>'+
+'<button class="btn sec" style="margin-top:6px" onclick="startCam()">📷 Use phone camera</button><video id="cam" playsinline muted></video></div>';
+if(mode==="sell"){
+h+='<div class="card"><b>Bill</b>';var t=0;
+if(!cart.length)h+='<div class="mut">Nothing scanned yet.</div>';
+cart.forEach(function(c,i){t+=c.price*c.qty;h+='<div class="sz"><span>'+esc(c.name)+' <b>'+esc(c.size)+'</b><div class="mut">'+money(c.price)+'</div></span><span class="q row" style="flex:none"><button onclick="cq('+i+',-1)">−</button><b>'+c.qty+'</b><button onclick="cq('+i+',1)">+</button></span></div>'});
+h+='<div class="sz"><b>Total</b><span class="big">'+money(t)+'</span></div>';
+if(cart.length)h+='<button class="btn" style="width:100%" onclick="checkout()">Complete sale</button>';h+='</div>'}
+else h+='<div class="card mut">Each scan adds 1 piece to stock. Use + and − in the Stock tab for bigger changes.</div>';
+$("app").innerHTML=h;var i=$("sk");i.onkeydown=function(e){if(e.key==="Enter")go()}}
+function go(v){var i=$("sk");var code=(v||i.value).trim();if(!code)return;var x=find(code);if(i)i.value="";
+if(!x){toast("SKU not found: "+code);return}
+if(mode==="recv"){x.v.qty++;save();toast("+1 "+x.p.name+" "+x.v.size+" → "+x.v.qty)}
+else{var c=cart.filter(function(c){return c.sku===x.v.sku})[0];var used=c?c.qty:0;if(used>=x.v.qty){toast("Out of stock: "+x.p.name+" "+x.v.size);return}
+if(c)c.qty++;else cart.push({sku:x.v.sku,name:x.p.name,size:x.v.size,price:x.p.price,cost:x.p.cost,qty:1});toast("Added "+x.p.name+" "+x.v.size)}
+if(mode==="sell")vScan();else if(i)i.focus()}
+function cq(i,d){var c=cart[i],x=find(c.sku);c.qty+=d;if(c.qty>x.v.qty){c.qty=x.v.qty;toast("Only "+x.v.qty+" in stock")}if(c.qty<=0)cart.splice(i,1);vScan()}
+function checkout(){var t=0;cart.forEach(function(c){var x=find(c.sku);x.v.qty-=c.qty;t+=c.price*c.qty});
+D.sales.push({t:Date.now(),items:cart,total:t});cart=[];save();toast("Sale saved: "+money(t));vScan()}
+function startCam(){
+if(!("BarcodeDetector" in window)){toast("Camera scanning not supported in this browser. Type the SKU instead");return}
+var v=$("cam");navigator.mediaDevices.getUserMedia({video:{facingMode:"environment"}}).then(function(s){
+stream=s;v.srcObject=s;v.style.display="block";v.play();var det=new BarcodeDetector({formats:["code_128","qr_code","ean_13"]}),last=0;
+(function loop(){if(!stream)return;det.detect(v).then(function(r){if(r.length&&Date.now()-last>1500){last=Date.now();go(r[0].rawValue)}}).catch(function(){});setTimeout(loop,300)})()
+}).catch(function(){toast("Camera permission denied")})}
+function stopCam(){if(stream){stream.getTracks().forEach(function(t){t.stop()});stream=null}}
+
+function vStick(){
+var h='<div class="card noprint"><b>Pick products</b><div class="mut">One sticker is made per size. Copies = pieces in stock (or 1 if none).</div>';
+D.products.forEach(function(p){h+='<label style="display:flex;gap:8px;align-items:center;color:var(--tx);font-size:15px;padding:4px 0"><input type="checkbox" style="width:auto" '+(sel[p.id]?"checked":"")+' onchange="sel['+p.id+']=this.checked;vStick()">'+esc(p.name)+' · '+esc(p.color)+'</label>'});
+h+='<div class="mut" style="margin-top:8px">To print: open the artifact menu, choose Export → PDF, then print the PDF on your label printer.</div></div><div class="labels">';
+D.products.forEach(function(p){if(!sel[p.id])return;p.variants.forEach(function(v){for(var i=0;i<Math.max(1,v.qty);i++)h+='<div class="lbl"><b>'+esc(D.shop)+'</b><br>'+esc(p.name)+' · '+esc(v.size)+'<svg class="bc" data-s="'+v.sku+'"></svg><b>'+money(p.price)+'</b></div>'})});
+h+='</div>';$("app").innerHTML=h;
+document.querySelectorAll(".bc").forEach(function(s){try{JsBarcode(s,s.dataset.s,{format:"CODE128",displayValue:true,fontSize:12,height:40,margin:0,width:1.6})}catch(e){}})}
+
+function vRep(){
+var d0=new Date();d0.setHours(0,0,0,0);var today=D.sales.filter(function(s){return s.t>=d0.getTime()});
+var rev=0,prof=0,cnt={};today.forEach(function(s){s.items.forEach(function(c){rev+=c.price*c.qty;prof+=(c.price-c.cost)*c.qty})});
+D.sales.forEach(function(s){s.items.forEach(function(c){var k=c.name+" "+c.size;cnt[k]=(cnt[k]||0)+c.qty})});
+var top=Object.keys(cnt).sort(function(a,b){return cnt[b]-cnt[a]}).slice(0,5);
+var h='<div class="grid"><div class="card"><div class="mut">Today\'s sales</div><div class="big">'+money(rev)+'</div></div><div class="card"><div class="mut">Today\'s profit</div><div class="big">'+money(prof)+'</div></div></div>';
+h+='<div class="card"><b>Best sellers (name + size)</b>';if(!top.length)h+='<div class="mut">No sales yet.</div>';top.forEach(function(k){h+='<div class="sz"><span>'+esc(k)+'</span><b>'+cnt[k]+' sold</b></div>'});h+='</div>';
+var low=allVars().filter(function(x){return x.v.qty<=2}).sort(function(a,b){return a.v.qty-b.v.qty});
+h+='<div class="card"><b>Restock list</b>';if(!low.length)h+='<div class="mut">Everything is well stocked.</div>';
+low.forEach(function(x){h+='<div class="sz"><span>'+esc(x.p.name)+' <b>'+esc(x.v.size)+'</b></span><span class="'+cls(x.v.qty)+'">'+(x.v.qty?x.v.qty+' left':'Out')+'</span></div>'});h+='</div>';
+h+='<div class="card"><b>Backup</b><div class="mut">Data is saved in this browser only. Copy a backup now and then.</div><textarea id="bk" style="width:100%;height:70px;margin-top:6px;background:var(--bg);color:var(--tx);border:1px solid var(--bd);border-radius:8px"></textarea><div class="row"><button class="btn sec" onclick="$(\'bk\').value=JSON.stringify(D)">Show backup</button><button class="btn sec" onclick="restore()">Restore from box</button></div></div>';
+$("app").innerHTML=h}
+function restore(){try{var o=JSON.parse($("bk").value);if(!o.products)throw 0;D=o;save();toast("Restored");render()}catch(e){toast("Invalid backup text")}}
+render();
+</script>
+</body>
+</html>
