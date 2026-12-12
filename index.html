@@ -136,7 +136,7 @@ if(!list.length)h+='<div class="card mut">No products yet. Tap Add to create you
 list.forEach(function(p){
 h+='<div class="card"><b>'+esc(p.name)+'</b> <span class="mut">'+esc(p.brand)+' · '+esc(p.cat)+' · '+esc(p.color)+'</span><div class="mut">Price '+money(p.price)+'</div>';
 p.variants.forEach(function(v){h+='<div class="sz"><span><b>'+esc(v.size)+'</b> <span class="mut">'+v.sku+'</span></span><span class="q row" style="flex:none"><button onclick="adj(\''+v.sku+'\',-1)">−</button><span class="'+cls(v.qty)+'">'+v.qty+'</span><button onclick="adj(\''+v.sku+'\',1)">+</button></span></div>'});
-h+='<div class="row" style="margin-top:8px"><input id="ns'+p.id+'" placeholder="New size"><input id="nq'+p.id+'" type="number" inputmode="numeric" placeholder="Pcs"><button class="btn sec" onclick="addSize('+p.id+')">+ Size</button></div><div style="margin-top:8px"><button class="btn sec" onclick="delP('+p.id+')">Delete product</button></div></div>'});
+h+='<div class="row" style="margin-top:8px"><input id="ns'+p.id+'" placeholder="New size"><input id="nq'+p.id+'" type="number" inputmode="numeric" placeholder="Pcs"><button class="btn sec" onclick="addSize('+p.id+')">+ Size</button></div><div style="margin-top:8px"><button class="btn sec" onclick="editP('+p.id+')">✏️ Edit details</button> <button class="btn sec" onclick="delP('+p.id+')">Delete product</button></div></div>'});
 $("app").innerHTML=h;
 $("qs").oninput=function(e){q=e.target.value;var pos=q.length;vStock();var i=$("qs");i.focus();i.setSelectionRange(pos,pos)}}
 function adj(sku,d){var x=find(sku);x.v.qty=Math.max(0,x.v.qty+d);save();vStock()}
@@ -165,7 +165,10 @@ if(mode==="sell"){
 h+='<div class="card"><b>Bill</b>';var t=0;
 if(!cart.length)h+='<div class="mut">Nothing scanned yet.</div>';
 cart.forEach(function(c,i){t+=c.price*c.qty;h+='<div class="sz"><span>'+esc(c.name)+' <b>'+esc(c.size)+'</b><div class="mut">'+money(c.price)+'</div></span><span class="q row" style="flex:none"><button onclick="cq('+i+',-1)">−</button><b>'+c.qty+'</b><button onclick="cq('+i+',1)">+</button></span></div>'});
-h+='<div class="sz"><b>Total</b><span class="big">'+money(t)+'</span></div>';
+var dsc=Math.min(Math.max(+cust.d||0,0),t);
+h+='<div class="sz"><span>Subtotal</span><b>'+money(t)+'</b></div>';
+if(cart.length)h+='<label>Customer name (optional)</label><input value="'+esc(cust.n)+'" oninput="cust.n=this.value"><label>Phone with country code, for WhatsApp (optional)</label><input type="tel" inputmode="tel" value="'+esc(cust.p)+'" oninput="cust.p=this.value"><label>Discount amount (optional)</label><input type="number" inputmode="decimal" value="'+esc(cust.d)+'" oninput="cust.d=this.value" onchange="vScan()">';
+h+='<div class="sz"><b>Total</b><span class="big">'+money(t-dsc)+'</span></div>';
 if(cart.length)h+='<button class="btn" style="width:100%" onclick="checkout()">Complete sale</button>';h+='</div>'}
 else h+='<div class="card mut">Each scan adds 1 piece to stock. Use + and − in the Stock tab for bigger changes.</div>';
 $("app").innerHTML=h;var i=$("sk");i.onkeydown=function(e){if(e.key==="Enter")go()}}
@@ -176,8 +179,55 @@ else{var c=cart.filter(function(c){return c.sku===x.v.sku})[0];var used=c?c.qty:
 if(c)c.qty++;else cart.push({sku:x.v.sku,name:x.p.name,size:x.v.size,price:x.p.price,cost:x.p.cost,qty:1});toast("Added "+x.p.name+" "+x.v.size)}
 if(mode==="sell")vScan();else if(i)i.focus()}
 function cq(i,d){var c=cart[i],x=find(c.sku);c.qty+=d;if(c.qty>x.v.qty){c.qty=x.v.qty;toast("Only "+x.v.qty+" in stock")}if(c.qty<=0)cart.splice(i,1);vScan()}
+var cust={n:"",p:"",d:""},curInv=null;
 function checkout(){var t=0;cart.forEach(function(c){var x=find(c.sku);x.v.qty-=c.qty;t+=c.price*c.qty});
-D.sales.push({t:Date.now(),items:cart,total:t});cart=[];save();toast("Sale saved: "+money(t));vScan()}
+var d=Math.min(Math.max(+cust.d||0,0),t);D.inv=(D.inv||0)+1;
+var sale={t:Date.now(),items:cart,sub:t,disc:d,total:t-d,no:D.inv,cn:cust.n.trim(),ph:cust.p.trim()};
+D.sales.push(sale);cart=[];cust={n:"",p:"",d:""};save();showInv(sale)}
+function invText(s){var L=[D.shop,"Invoice #"+(s.no||"-"),new Date(s.t).toLocaleString()];if(s.cn)L.push("Customer: "+s.cn);L.push("");
+s.items.forEach(function(c){L.push(c.name+" ("+c.size+") x"+c.qty+" = "+money(c.price*c.qty))});L.push("");
+if(s.disc)L.push("Subtotal: "+money(s.sub),"Discount: -"+money(s.disc));L.push("TOTAL: "+money(s.total),"","Thank you for shopping at "+D.shop+"!");return L.join("\n")}
+function showInv(s){curInv=s;stopCam();
+var h='<div class="card" style="padding:18px"><div style="text-align:center"><img class="lg" alt="" style="width:72px;height:72px;border-radius:50%"><div class="big" style="font-size:22px">'+esc(D.shop)+'</div><div class="mut">Invoice #'+(s.no||"-")+'<br>'+new Date(s.t).toLocaleString()+'</div></div>'+(s.cn?'<div style="margin-top:10px">Customer: <b>'+esc(s.cn)+'</b></div>':'')+'<div style="margin-top:8px">';
+s.items.forEach(function(c){h+='<div class="sz"><span>'+esc(c.name)+' <b>'+esc(c.size)+'</b><div class="mut">'+c.qty+' × '+money(c.price)+'</div></span><b>'+money(c.price*c.qty)+'</b></div>'});
+h+='</div>'+(s.disc?rw("Subtotal",money(s.sub))+rw("Discount","-"+money(s.disc)):'')+'<div class="sz"><b>Total</b><span class="big">'+money(s.total)+'</span></div>'+(s.void?'<div class="pill zero" style="display:block;text-align:center;margin-top:8px">CANCELLED BILL</div>':'')+(s.returns&&s.returns.length?rw("Returned / refunded","-"+money(retAmt(s))):'')+'<div class="mut" style="text-align:center;margin-top:10px">Thank you for shopping with us!</div></div>';
+h+='<div class="noprint"><button class="btn" style="width:100%;margin:4px 0" onclick="shareImg()">Share invoice (image)</button><button class="btn sec" style="width:100%;margin:4px 0" onclick="waSend()">Send on WhatsApp (text)</button>'+(s.void?'':'<div class="row"><button class="btn sec" onclick="retView()">↩ Return items</button><button class="btn sec" onclick="voidBill()">Cancel bill</button></div>')+'<div class="row"><button class="btn sec" onclick="copyInv()">Copy text</button><button class="btn sec" onclick="window.print()">Print / PDF</button><button class="btn sec" onclick="tab=\'scan\';mode=\'sell\';render()">New sale</button></div></div>';
+$("app").innerHTML=h;document.querySelectorAll("img.lg").forEach(function(i){i.src=LOGO})}
+function copyInv(){try{navigator.clipboard.writeText(invText(curInv)).then(function(){toast("Invoice copied")})}catch(e){toast("Could not copy")}}
+function waSend(){var p=(curInv.ph||"").replace(/\D/g,"");location.href="https://wa.me/"+p+"?text="+encodeURIComponent(invText(curInv))}
+function shareImg(){var s=curInv,im=new Image();im.onload=function(){
+var W=600,n=s.items.length,H=290+n*56+(s.disc?60:0)+(s.cn?36:0),c=document.createElement("canvas");c.width=W;c.height=H;var x=c.getContext("2d");
+x.fillStyle="#fff";x.fillRect(0,0,W,H);x.textAlign="center";x.drawImage(im,W/2-40,24,80,80);x.fillStyle="#0c1a22";x.font="bold 28px sans-serif";x.fillText(D.shop,W/2,140);
+x.font="16px sans-serif";x.fillStyle="#555";x.fillText("Invoice #"+(s.no||"-")+"  |  "+new Date(s.t).toLocaleString(),W/2,168);
+var y=210;x.textAlign="left";x.fillStyle="#0c1a22";x.font="18px sans-serif";if(s.cn){x.fillText("Customer: "+s.cn,30,y);y+=36}
+x.fillStyle="#ccc";x.fillRect(30,y-16,W-60,1);y+=14;
+s.items.forEach(function(it){x.fillStyle="#0c1a22";x.font="bold 18px sans-serif";x.textAlign="left";x.fillText(it.name+" ("+it.size+")",30,y);x.textAlign="right";x.fillText(money(it.price*it.qty),W-30,y);
+x.textAlign="left";x.font="15px sans-serif";x.fillStyle="#666";x.fillText(it.qty+" x "+money(it.price),30,y+22);y+=56});
+x.fillStyle="#ccc";x.fillRect(30,y-24,W-60,1);x.fillStyle="#0c1a22";x.font="18px sans-serif";
+if(s.disc){x.textAlign="left";x.fillText("Subtotal",30,y);x.textAlign="right";x.fillText(money(s.sub),W-30,y);y+=30;x.textAlign="left";x.fillText("Discount",30,y);x.textAlign="right";x.fillText("-"+money(s.disc),W-30,y);y+=34}
+x.fillStyle="#16807f";x.font="bold 26px sans-serif";x.textAlign="left";x.fillText("TOTAL",30,y+6);x.textAlign="right";x.fillText(money(s.total),W-30,y+6);
+x.textAlign="center";x.fillStyle="#666";x.font="16px sans-serif";x.fillText("Thank you for shopping with us!",W/2,y+60);
+c.toBlob(function(b){var f=new File([b],"invoice-"+(s.no||"x")+".png",{type:"image/png"});
+if(navigator.canShare&&navigator.canShare({files:[f]}))navigator.share({files:[f],title:"Invoice"}).catch(function(){});
+else{var a=document.createElement("a");a.href=URL.createObjectURL(b);a.download=f.name;a.click();toast("Invoice image saved")}})};im.src=LOGO}
+function editP(id){var p=D.products.filter(function(p){return p.id===id})[0];
+var f=function(l,i,v,t){return '<label>'+l+'</label><input id="'+i+'" '+(t?'type="number" inputmode="decimal" ':'')+'value="'+esc(v==null?"":v)+'">'};
+$("app").innerHTML='<div class="card"><b>Edit product</b><div class="mut">SKUs and printed stickers stay the same.</div>'+f("Product name","en",p.name)+f("Brand","eb",p.brand)+f("Category","ec",p.cat)+f("Color","ek",p.color)+f("Selling price","ep",p.price,1)+f("Cost price","eo",p.cost,1)+'<br><button class="btn" style="width:100%" onclick="saveEdit('+id+')">Save changes</button><button class="btn sec" style="width:100%;margin-top:6px" onclick="vStock()">Cancel</button></div>'}
+function saveEdit(id){var p=D.products.filter(function(p){return p.id===id})[0],n=$("en").value.trim();if(!n){toast("Enter product name");return}
+p.name=n;p.brand=$("eb").value.trim();p.cat=$("ec").value.trim();p.color=$("ek").value.trim();p.price=+$("ep").value||0;p.cost=+$("eo").value||0;save();toast("Saved");vStock()}
+function retQty(s,sku){return(s.returns||[]).reduce(function(a,r){return r.sku===sku?a+r.qty:a},0)}
+function retAmt(s){return(s.returns||[]).reduce(function(a,r){return a+r.amt},0)}
+function netItems(s){return s.items.map(function(c){return Object.assign({},c,{qty:c.qty-retQty(s,c.sku)})}).filter(function(c){return c.qty>0})}
+function voidBill(){if(!confirmTap("void","Tap again to cancel this bill"))return;var s=curInv;
+s.items.forEach(function(c){var x=find(c.sku);if(x)x.v.qty+=c.qty-retQty(s,c.sku)});s.void=true;save();toast("Bill cancelled, stock restored");showInv(s)}
+var rq={};
+function retView(){var s=curInv;rq={};var h='<div class="card"><b>Return items · Invoice #'+(s.no||"-")+'</b><div class="mut">Choose how many pieces come back. Stock goes up and the refund shows in the report.</div>';
+s.items.forEach(function(c,i){var max=c.qty-retQty(s,c.sku);h+='<div class="sz"><span>'+esc(c.name)+' <b>'+esc(c.size)+'</b><div class="mut">'+max+' returnable · '+money(c.price)+' each</div></span><span class="q row" style="flex:none"><button onclick="rqa('+i+',-1,'+max+')">−</button><b id="rq'+i+'">0</b><button onclick="rqa('+i+',1,'+max+')">+</button></span></div>'});
+h+='<div class="sz"><b>Refund</b><span class="big" id="rfd">0</span></div><button class="btn" style="width:100%;margin:6px 0" onclick="doReturn(false)">Confirm return</button><button class="btn sec" style="width:100%" onclick="doReturn(true)">Return and start exchange sale</button><button class="btn sec" style="width:100%;margin-top:6px" onclick="showInv(curInv)">Back</button></div>';$("app").innerHTML=h}
+function rqa(i,d,max){rq[i]=Math.min(max,Math.max(0,(rq[i]||0)+d));$("rq"+i).textContent=rq[i];var s=curInv,t=0;s.items.forEach(function(c,j){t+=(rq[j]||0)*c.price});$("rfd").textContent=money(t*(s.sub?s.total/s.sub:1))}
+function doReturn(ex){var s=curInv,ratio=s.sub?s.total/s.sub:1,n=0;s.returns=s.returns||[];
+s.items.forEach(function(c,i){var q=rq[i]||0;if(!q)return;var x=find(c.sku);if(x)x.v.qty+=q;s.returns.push({sku:c.sku,name:c.name,size:c.size,qty:q,amt:q*c.price*ratio,t:Date.now()});n+=q});
+if(!n){toast("Choose at least 1 piece");return}save();toast(n+" piece(s) returned");if(ex){tab="scan";mode="sell";render()}else showInv(s)}
 function startCam(){
 if(!("BarcodeDetector" in window)){if(!window.Html5Qrcode){toast("Camera scanner could not load. Check internet");return}
 if(h5)return;var me=new Html5Qrcode("reader");h5=me;var F=Html5QrcodeSupportedFormats;
@@ -203,11 +253,11 @@ function vRep(){
 var d0=new Date();d0.setHours(0,0,0,0);
 var from=per==="today"?d0.getTime():per==="week"?d0.getTime()-6*864e5:per==="month"?d0.getTime()-29*864e5:0;
 var rev=0,cost=0,pcs=0,bySize={},byCat={},byItem={};
-D.sales.filter(function(s){return s.t>=from}).forEach(function(s){s.items.forEach(function(c){
-rev+=c.price*c.qty;cost+=(c.cost||0)*c.qty;pcs+=c.qty;
+D.sales.filter(function(s){return s.t>=from&&!s.void}).forEach(function(s){rev+=s.total-retAmt(s);netItems(s).forEach(function(c){
+cost+=(c.cost||0)*c.qty;pcs+=c.qty;
 var x=find(c.sku),cat=c.cat||(x&&x.p.cat)||"Uncategorized",k=c.name+" "+c.size;
 bySize[c.size]=(bySize[c.size]||0)+c.qty;byCat[cat]=(byCat[cat]||0)+c.qty;byItem[k]=(byItem[k]||0)+c.qty})});
-var soldAll={};D.sales.forEach(function(s){s.items.forEach(function(c){soldAll[c.sku]=(soldAll[c.sku]||0)+c.qty})});
+var soldAll={};D.sales.forEach(function(s){if(s.void)return;netItems(s).forEach(function(c){soldAll[c.sku]=(soldAll[c.sku]||0)+c.qty})});
 var bought=0,bPcs=0,hand=0,hPcs=0,hSell=0;
 allVars().forEach(function(x){var n=x.v.qty+(soldAll[x.v.sku]||0),cp=x.p.cost||0;bPcs+=n;bought+=n*cp;hPcs+=x.v.qty;hand+=x.v.qty*cp;hSell+=x.v.qty*(x.p.price||0)});
 var h='<div class="tabs">'+[["today","Today"],["week","7 days"],["month","30 days"],["all","All"]].map(function(p){return '<button class="btn '+(per===p[0]?"":"sec")+'" onclick="per=\''+p[0]+'\';vRep()">'+p[1]+'</button>'}).join("")+'</div>';
@@ -217,6 +267,8 @@ h+='<div class="card"><b>Most selling size</b>'+rank(bySize)+'</div>';
 h+='<div class="card"><b>Most selling category</b>'+rank(byCat)+'</div>';
 h+='<div class="card"><b>Best selling products</b>'+rank(byItem)+'</div>';
 var low=allVars().filter(function(x){return x.v.qty<=2}).sort(function(a,b){return a.v.qty-b.v.qty});
+h+='<div class="card"><b>Recent bills</b>';if(!D.sales.length)h+='<div class="mut">No bills yet.</div>';
+D.sales.map(function(s,i){return{s:s,i:i}}).reverse().slice(0,15).forEach(function(o){h+='<div class="sz"><span>#'+(o.s.no||"-")+' · '+new Date(o.s.t).toLocaleDateString()+'<div class="mut">'+esc(o.s.cn||"Walk-in")+'</div></span><span class="row" style="flex:none">'+(o.s.void?'<span class="pill zero">Void</span>':(o.s.returns&&o.s.returns.length?'<span class="pill low">Returned</span>':'')+'<b>'+money(o.s.total)+'</b>')+'<button class="btn sec" onclick="showInv(D.sales['+o.i+'])">View</button></span></div>'});h+='</div>';
 h+='<div class="card"><b>Restock list</b>';if(!low.length)h+='<div class="mut">Everything is well stocked.</div>';
 low.forEach(function(x){h+='<div class="sz"><span>'+esc(x.p.name)+' <b>'+esc(x.v.size)+'</b></span><span class="'+cls(x.v.qty)+'">'+(x.v.qty?x.v.qty+' left':'Out')+'</span></div>'});h+='</div>';
 h+='<div class="card"><b>Backup</b><div class="mut">Data is saved in this browser only. Copy a backup now and then.</div><textarea id="bk" style="width:100%;height:70px;margin-top:6px;background:var(--bg);color:var(--tx);border:1px solid var(--bd);border-radius:8px"></textarea><div class="row"><button class="btn sec" onclick="$(\'bk\').value=JSON.stringify(D)">Show backup</button><button class="btn sec" onclick="restore()">Restore from box</button></div></div>';
